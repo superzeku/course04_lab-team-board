@@ -1,12 +1,24 @@
-import type { GeneratedTask } from './mockTasks';
+import { PRIORITIES, PRIORITY_LABELS, type Task, type TaskPriority } from '../../types';
 
-interface TaskCardProps {
-  task: GeneratedTask;
+export interface TaskCardProps {
+  task: Task;
   canMoveLeft: boolean;
   canMoveRight: boolean;
+  isEditing: boolean;
+  editTitle: string;
+  editAssignee: string;
+  editPriority: TaskPriority;
+  editError: string | null;
+  maxTitleLength: number;
+  maxAssigneeLength: number;
+  onEditTitleChange: (value: string) => void;
+  onEditAssigneeChange: (value: string) => void;
+  onEditPriorityChange: (value: TaskPriority) => void;
+  onStartEdit: () => void;
+  onSaveEdit: () => void;
+  onCancelEdit: () => void;
   onMoveLeft: () => void;
   onMoveRight: () => void;
-  onEdit: () => void;
   onDelete: () => void;
 }
 
@@ -17,87 +29,183 @@ function getInitials(name: string | null): string {
   return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
 }
 
+const PRIORITY_BORDER: Record<TaskPriority, string> = {
+  high: 'border-l-danger',
+  medium: 'border-l-accent-dot',
+  low: 'border-l-primary',
+};
+
+const PRIORITY_BADGE: Record<TaskPriority, string> = {
+  high: 'bg-danger-soft text-danger border-danger-border',
+  medium: 'bg-accent-soft text-accent border-accent-border',
+  low: 'bg-primary-soft text-primary border-primary-border',
+};
+
 export function TaskCard({
   task,
   canMoveLeft,
   canMoveRight,
+  isEditing,
+  editTitle,
+  editAssignee,
+  editPriority,
+  editError,
+  maxTitleLength,
+  maxAssigneeLength,
+  onEditTitleChange,
+  onEditAssigneeChange,
+  onEditPriorityChange,
+  onStartEdit,
+  onSaveEdit,
+  onCancelEdit,
   onMoveLeft,
   onMoveRight,
-  onEdit,
   onDelete,
 }: TaskCardProps) {
-  const borderAccent =
-    task.priority === 'high'
-      ? 'border-l-[#b91c1c]'
-      : task.priority === 'medium'
-        ? 'border-l-[#d97706]'
-        : 'border-l-[#0f766e]';
-
-  const badgeStyle =
-    task.priority === 'high'
-      ? 'bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]'
-      : task.priority === 'medium'
-        ? 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
-        : 'bg-[#f0fdfa] text-[#0f766e] border-[#99f6e4]';
-
-  const priorityLabel =
-    task.priority === 'high' ? 'High' : task.priority === 'medium' ? 'Medium' : 'Low';
+  const titleInputId = `edit-title-${task.id}`;
+  const assigneeInputId = `edit-assignee-${task.id}`;
+  const prioritySelectId = `edit-priority-${task.id}`;
 
   return (
     <article
-      className={`card rounded-[10px] border border-[#e5e7eb] border-l-4 ${borderAccent} bg-white p-3.5 shadow-xs`}
+      className={`card rounded-lg border border-neutral-200 border-l-4 ${PRIORITY_BORDER[task.priority]} bg-surface p-3.5 shadow-xs transition-shadow hover:shadow-sm`}
     >
-      <div className="mb-2.5 flex items-start justify-between gap-2">
-        <div className="text-[15px] leading-snug font-semibold text-[#111827]">{task.title}</div>
-        <span
-          className={`priority-badge priority-${task.priority} shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${badgeStyle}`}
-        >
-          {priorityLabel}
-        </span>
-      </div>
-      <div className="mb-3 flex items-center gap-2 text-[13px] text-[#6b7280]">
-        <span
-          aria-hidden="true"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#ccfbf1] text-[11px] font-bold text-[#0f766e]"
-        >
-          {getInitials(task.assignee)}
-        </span>
-        <span>
-          Owner: <strong className="font-medium text-[#111827]">{task.assignee ?? 'Unassigned'}</strong>
-        </span>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-[#f3f4f6] pt-2.5">
-        <button
-          type="button"
-          disabled={!canMoveLeft}
-          onClick={onMoveLeft}
-          className="rounded-md border border-[#d1d5db] bg-white px-2.5 py-1 text-xs font-semibold text-[#374151] disabled:opacity-40"
-        >
-          ←
-        </button>
-        <button
-          type="button"
-          disabled={!canMoveRight}
-          onClick={onMoveRight}
-          className="rounded-md border border-[#d1d5db] bg-white px-2.5 py-1 text-xs font-semibold text-[#374151] disabled:opacity-40"
-        >
-          →
-        </button>
-        <button
-          type="button"
-          onClick={onEdit}
-          className="rounded-md border border-[#d1d5db] bg-white px-2.5 py-1 text-xs font-semibold text-[#374151]"
-        >
-          Edit
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          className="ml-auto rounded-md border border-[#fecaca] bg-white px-2.5 py-1 text-xs font-semibold text-[#b91c1c]"
-        >
-          Delete
-        </button>
-      </div>
+      {isEditing ? (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={titleInputId} className="text-xs font-semibold text-neutral-700">
+              Edit task title
+            </label>
+            <input
+              id={titleInputId}
+              type="text"
+              value={editTitle}
+              onChange={(e) => onEditTitleChange(e.target.value)}
+              maxLength={maxTitleLength + 10}
+              className="w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-sm text-neutral-900"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={assigneeInputId} className="text-xs font-semibold text-neutral-700">
+              Edit assignee
+            </label>
+            <input
+              id={assigneeInputId}
+              type="text"
+              value={editAssignee}
+              onChange={(e) => onEditAssigneeChange(e.target.value)}
+              placeholder="Assignee (optional)"
+              maxLength={maxAssigneeLength}
+              className="w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-sm text-neutral-900"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={prioritySelectId} className="text-xs font-semibold text-neutral-700">
+              Edit priority
+            </label>
+            <select
+              id={prioritySelectId}
+              value={editPriority}
+              onChange={(e) => onEditPriorityChange(e.target.value as TaskPriority)}
+              className="w-full rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-sm text-neutral-900"
+            >
+              {PRIORITIES.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {editError && (
+            <p className="text-xs font-medium text-danger" role="alert">
+              {editError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onSaveEdit}
+              className="cursor-pointer rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-surface hover:bg-primary-hover"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={onCancelEdit}
+              className="cursor-pointer rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="mb-2.5 flex items-start justify-between gap-2">
+            <div className="min-w-0 break-words text-sm leading-snug font-semibold text-neutral-900">
+              {task.title}
+            </div>
+            <span
+              className={`priority-badge priority-${task.priority} shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${PRIORITY_BADGE[task.priority]}`}
+            >
+              {PRIORITY_LABELS[task.priority] ?? task.priority}
+            </span>
+          </div>
+
+          <div className="mb-3 flex items-center gap-2 text-xs text-neutral-500">
+            <span
+              aria-hidden="true"
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-primary-border bg-primary-soft text-xs font-bold text-primary"
+            >
+              {getInitials(task.assignee)}
+            </span>
+            <span className="truncate">
+              Owner:{' '}
+              <span className="font-medium text-neutral-900">
+                {task.assignee ?? 'Unassigned'}
+              </span>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-neutral-100 pt-2.5">
+            <button
+              type="button"
+              disabled={!canMoveLeft}
+              onClick={onMoveLeft}
+              title="Move left"
+              className="cursor-pointer rounded-md border border-neutral-300 bg-surface px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              disabled={!canMoveRight}
+              onClick={onMoveRight}
+              title="Move right"
+              className="cursor-pointer rounded-md border border-neutral-300 bg-surface px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              →
+            </button>
+            <button
+              type="button"
+              onClick={onStartEdit}
+              className="cursor-pointer rounded-md border border-neutral-300 bg-surface px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-100"
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={onDelete}
+              className="ml-auto cursor-pointer rounded-md border border-danger-border bg-surface px-2.5 py-1 text-xs font-semibold text-danger hover:bg-danger-soft"
+            >
+              Delete
+            </button>
+          </div>
+        </>
+      )}
     </article>
   );
 }
