@@ -52,3 +52,8 @@ Spec: `docs/PRD.md` (user stories `US-01`..`US-07`).
 - Implement one plan step at a time, verify, and review `git diff` before committing (use `git add -A` so new files are included).
 - Empty query parameters mean "no filter", not "match nothing".
 - Keep progress notes for each story in `docs/notes/us-XX.md`.
+
+## UI rules
+- Use only the tokens in `client/src/styles/tokens.css` for colours and spacing. No hex codes in components.
+- Every input has a visible `<label>`. Buttons have text or `aria-label`.
+- Every list page handles loading, error and empty states.
