@@ -7,6 +7,13 @@ export const prioritySchema = z.enum(TASK_PRIORITIES, {
   errorMap: () => ({ message: 'Priority must be low, medium, or high' }),
 });
 
+export const ownerIdHeaderSchema = z
+  .string()
+  .trim()
+  .max(64, 'Invalid X-User-Id header')
+  .regex(/^[A-Za-z0-9_@.-]*$/, 'Invalid X-User-Id header')
+  .transform((val) => (val.length === 0 ? null : val));
+
 const assigneeSchema = z
   .string()
   .trim()

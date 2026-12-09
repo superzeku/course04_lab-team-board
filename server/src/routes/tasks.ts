@@ -1,8 +1,33 @@
 import { Router, type Request, type Response } from 'express';
 import { prisma } from '../lib/prisma.js';
-import { createTaskSchema, prioritySchema, updateTaskSchema } from '../schemas/taskSchema.js';
+import {
+  createTaskSchema,
+  ownerIdHeaderSchema,
+  prioritySchema,
+  updateTaskSchema,
+} from '../schemas/taskSchema.js';
 
 export const tasksRouter = Router();
+
+function parseCallerOwnerId(
+  req: Request,
+): { ok: true; ownerId: string | null } | { ok: false; error: string } {
+  const raw = req.headers['x-user-id'];
+  if (raw === undefined) {
+    return { ok: true, ownerId: null };
+  }
+  if (Array.isArray(raw)) {
+    return { ok: false, error: 'Invalid X-User-Id header' };
+  }
+  const parsed = ownerIdHeaderSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid X-User-Id header',
+    };
+  }
+  return { ok: true, ownerId: parsed.data };
+}
 
 function parseId(raw: string | string[] | undefined): number | null {
   if (typeof raw !== 'string') {
@@ -77,6 +102,12 @@ tasksRouter.get('/:id', async (req: Request, res: Response) => {
 });
 
 tasksRouter.post('/', async (req: Request, res: Response) => {
+  const caller = parseCallerOwnerId(req);
+  if (!caller.ok) {
+    res.status(400).json({ error: caller.error });
+    return;
+  }
+
   const parsed = createTaskSchema.safeParse(req.body);
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? 'Invalid request body';
@@ -85,7 +116,10 @@ tasksRouter.post('/', async (req: Request, res: Response) => {
   }
 
   const task = await prisma.task.create({
-    data: parsed.data,
+    data: {
+      ...parsed.data,
+      ownerId: caller.ownerId,
+    },
   });
 
   res.status(201).json(task);
@@ -95,6 +129,12 @@ tasksRouter.put('/:id', async (req: Request, res: Response) => {
   const id = parseId(req.params.id);
   if (id === null) {
     res.status(400).json({ error: 'Invalid task ID' });
+    return;
+  }
+
+  const caller = parseCallerOwnerId(req);
+  if (!caller.ok) {
+    res.status(400).json({ error: caller.error });
     return;
   }
 
@@ -111,6 +151,11 @@ tasksRouter.put('/:id', async (req: Request, res: Response) => {
     return;
   }
 
+  if (existing.ownerId !== null && existing.ownerId !== caller.ownerId) {
+    res.status(403).json({ error: 'Forbidden' });
+    return;
+  }
+
   const updated = await prisma.task.update({
     where: { id },
     data: parsed.data,
@@ -119,9 +164,23 @@ tasksRouter.put('/:id', async (req: Request, res: Response) => {
   res.json(updated);
 });
 
-tasksRouter.delete('/done', async (_req: Request, res: Response) => {
+tasksRouter.delete('/done', async (req: Request, res: Response) => {
+  const caller = parseCallerOwnerId(req);
+  if (!caller.ok) {
+    res.status(400).json({ error: caller.error });
+    return;
+  }
+
+  const ownershipFilter =
+    caller.ownerId !== null
+      ? { OR: [{ ownerId: caller.ownerId }, { ownerId: null }] }
+      : { ownerId: null };
+
   const result = await prisma.task.deleteMany({
-    where: { status: 'done' },
+    where: {
+      status: 'done',
+      ...ownershipFilter,
+    },
   });
 
   res.json({ deletedCount: result.count });
@@ -134,9 +193,20 @@ tasksRouter.delete('/:id', async (req: Request, res: Response) => {
     return;
   }
 
+  const caller = parseCallerOwnerId(req);
+  if (!caller.ok) {
+    res.status(400).json({ error: caller.error });
+    return;
+  }
+
   const existing = await prisma.task.findUnique({ where: { id } });
   if (!existing) {
     res.status(404).json({ error: 'Task not found' });
+    return;
+  }
+
+  if (existing.ownerId !== null && existing.ownerId !== caller.ownerId) {
+    res.status(403).json({ error: 'Forbidden' });
     return;
   }
 
