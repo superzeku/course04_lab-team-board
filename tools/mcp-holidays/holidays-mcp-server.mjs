@@ -7,12 +7,18 @@ const REQUEST_TIMEOUT_MS = 8000;
 const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
 
+function sanitizeText(value, maxLen = 80) {
+  const cleaned = String(value ?? '').replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, '').trim();
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}...` : cleaned;
+}
+
 export function validateCountryCode(raw) {
   const trimmed = raw.trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(trimmed)) {
+    const preview = sanitizeText(raw, 20);
     return {
       ok: false,
-      error: `Country code '${raw}' is not valid. Use a 2-letter ISO 3166-1 alpha-2 code such as 'VN', 'US', or 'DE'.`,
+      error: `Country code '${preview}' is not valid. Use a 2-letter ISO 3166-1 alpha-2 code such as 'VN', 'US', or 'DE'.`,
     };
   }
   return { ok: true, value: trimmed };
@@ -20,9 +26,10 @@ export function validateCountryCode(raw) {
 
 export function validateYear(year) {
   if (!Number.isInteger(year) || year < MIN_YEAR || year > MAX_YEAR) {
+    const preview = sanitizeText(year, 20);
     return {
       ok: false,
-      error: `Year '${year}' is not valid. Provide a whole year between ${MIN_YEAR} and ${MAX_YEAR} (for example, 2026).`,
+      error: `Year '${preview}' is not valid. Provide a whole year between ${MIN_YEAR} and ${MAX_YEAR} (for example, 2026).`,
     };
   }
   return { ok: true, value: year };
@@ -32,9 +39,10 @@ export function validateIsoDate(raw) {
   const trimmed = raw.trim();
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
   if (!match) {
+    const preview = sanitizeText(raw, 20);
     return {
       ok: false,
-      error: `Date '${raw}' is not valid. Use YYYY-MM-DD format (for example, '2026-09-02').`,
+      error: `Date '${preview}' is not valid. Use YYYY-MM-DD format (for example, '2026-09-02').`,
     };
   }
 
@@ -53,9 +61,10 @@ export function validateIsoDate(raw) {
     parsed.getUTCDate() === day;
 
   if (!validCalendarDate) {
+    const preview = sanitizeText(raw, 20);
     return {
       ok: false,
-      error: `Date '${raw}' is not a real calendar date. Use a valid YYYY-MM-DD date (for example, '2026-09-02').`,
+      error: `Date '${preview}' is not a real calendar date. Use a valid YYYY-MM-DD date (for example, '2026-09-02').`,
     };
   }
 
@@ -157,7 +166,8 @@ export function createHolidaysServer() {
       }
 
       const lines = result.holidays.map(
-        (h) => `- ${h.date}: ${h.name} (${h.localName})${h.global ? '' : ' [regional]'}`,
+        (h) =>
+          `- ${sanitizeText(h.date, 12)}: ${sanitizeText(h.name, 80)} (${sanitizeText(h.localName, 80)})${h.global ? '' : ' [regional]'}`,
       );
       return {
         content: [
@@ -206,7 +216,10 @@ export function createHolidaysServer() {
       }
 
       const details = matches
-        .map((h) => `${h.name} (${h.localName})${h.global ? '' : ' [regional]'}`)
+        .map(
+          (h) =>
+            `${sanitizeText(h.name, 80)} (${sanitizeText(h.localName, 80)})${h.global ? '' : ' [regional]'}`,
+        )
         .join('; ');
       return {
         content: [

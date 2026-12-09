@@ -7,6 +7,7 @@ export interface Task {
   status: TaskStatus;
   priority: TaskPriority;
   assignee: string | null;
+  ownerId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

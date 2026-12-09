@@ -13,6 +13,7 @@ model Task {
   status    String   @default("todo")
   priority  String   @default("medium")
   assignee  String?
+  ownerId   String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
