@@ -294,3 +294,8 @@ Every finding from **Semgrep**, **`npm audit`**, **AI Security Review**, and **M
    - `node tools/mcp-holidays/test-mcp.mjs`: **PASS** (6/6 MCP checks)
    - `semgrep scan --config auto --error`: **PASS** (`0 findings`)
    - `npm audit --audit-level=high`: **PASS** (`0 vulnerabilities`)
+4. **GitHub PR & Actions CI Run Evidence:**
+   - **Pull Request:** https://github.com/superzeku/course04_lab-team-board/pull/12
+   - **GitHub Actions CI Run (`test` + `security` jobs green):** https://github.com/superzeku/course04_lab-team-board/actions/runs/48209933976
+     - `security` job (Semgrep SAST): https://github.com/superzeku/course04_lab-team-board/actions/runs/48209933976/job/147983267575 (`Success`)
+     - `test` job (`npm audit --audit-level=high` + 35 Vitest + 2 Playwright E2E): https://github.com/superzeku/course04_lab-team-board/actions/runs/48209933976/job/147983267954 (`Success`)
