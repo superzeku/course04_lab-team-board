@@ -1,9 +1,9 @@
-import { useEffect, useState, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useState, type SyntheticEvent } from 'react';
 import { clearDoneTasks, createTask, deleteTask, fetchTasks, updateTask } from '../api/tasks';
+import { TaskCard } from '../components/generated/TaskCard';
 import {
   COLUMNS,
   PRIORITIES,
-  PRIORITY_LABELS,
   type Task,
   type TaskPriority,
   type TaskStatus,
@@ -13,6 +13,12 @@ const MAX_TITLE_LENGTH = 80;
 const MAX_ASSIGNEE_LENGTH = 40;
 const SEARCH_DEBOUNCE_MS = 300;
 const UNASSIGNED_FILTER = '__unassigned__';
+
+const COLUMN_DOT_CLASS: Record<TaskStatus, string> = {
+  todo: 'bg-neutral-500',
+  doing: 'bg-accent-dot',
+  done: 'bg-primary',
+};
 
 function collectAssignees(tasks: Task[]): string[] {
   const names = new Set<string>();
@@ -49,6 +55,7 @@ export function BoardPage() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -91,7 +98,11 @@ export function BoardPage() {
       })
       .catch((err: unknown) => {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Failed to load tasks');
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to reach the server. Please check that the API is running and try again.',
+          );
         }
       })
       .finally(() => {
@@ -102,7 +113,13 @@ export function BoardPage() {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, assigneeFilter, priorityFilter]);
+  }, [debouncedQuery, assigneeFilter, priorityFilter, reloadNonce]);
+
+  const handleRetry = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setReloadNonce((n) => n + 1);
+  }, []);
 
   async function handleCreate(e: SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -185,6 +202,10 @@ export function BoardPage() {
       setEditError(`Title must be at most ${MAX_TITLE_LENGTH} characters`);
       return;
     }
+    if (trimmedAssignee.length > MAX_ASSIGNEE_LENGTH) {
+      setEditError(`Assignee must be at most ${MAX_ASSIGNEE_LENGTH} characters`);
+      return;
+    }
 
     try {
       const updated = await updateTask(id, {
@@ -201,6 +222,14 @@ export function BoardPage() {
           ? prev.map((t) => (t.id === id ? updated : t))
           : prev.filter((t) => t.id !== id),
       );
+      if (updated.assignee) {
+        const updatedAssignee = updated.assignee;
+        setKnownAssignees((prev) =>
+          prev.includes(updatedAssignee)
+            ? prev
+            : [...prev, updatedAssignee].sort((a, b) => a.localeCompare(b)),
+        );
+      }
       cancelEdit();
     } catch (err: unknown) {
       setEditError(err instanceof Error ? err.message : 'Failed to update task');
@@ -215,7 +244,7 @@ export function BoardPage() {
     }
 
     try {
-      const updated = await updateTask(task.id, { status: nextColumn.key as TaskStatus });
+      const updated = await updateTask(task.id, { status: nextColumn.key });
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
       setError(null);
     } catch (err: unknown) {
@@ -247,263 +276,294 @@ export function BoardPage() {
     }
   }
 
+  const hasActiveFilters =
+    searchQuery !== '' || assigneeFilter !== '' || priorityFilter !== '';
+  const doneCount = tasks.filter((t) => t.status === 'done').length;
+  const completionPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
+
   return (
-    <div className="container">
-      <header className="header">
-        <h1>TeamBoard</h1>
-        <p className="subtitle">Lightweight Kanban board for your sprint</p>
-      </header>
+    <div className="min-h-screen bg-neutral-50 text-neutral-900">
+      <a href="#kanban-board" className="tb-skip-link">
+        Skip to task board
+      </a>
 
-      <form className="task-form" onSubmit={handleCreate} noValidate>
-        <div className="form-row">
-          <div className="field field-title">
-            <label htmlFor="task-title">
-              Task title <span className="counter">({title.trim().length}/{MAX_TITLE_LENGTH})</span>
-            </label>
-            <input
-              id="task-title"
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="What needs to be done?"
-              maxLength={MAX_TITLE_LENGTH + 10}
-            />
-          </div>
-          <div className="field field-assignee">
-            <label htmlFor="task-assignee">Assignee (optional)</label>
-            <input
-              id="task-assignee"
-              type="text"
-              value={assignee}
-              onChange={(e) => setAssignee(e.target.value)}
-              placeholder="e.g. Lan"
-              maxLength={MAX_ASSIGNEE_LENGTH}
-            />
-          </div>
-          <div className="field field-priority">
-            <label htmlFor="task-priority">Priority</label>
-            <select
-              id="task-priority"
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as TaskPriority)}
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div
+              aria-hidden="true"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-sm font-bold text-surface"
             >
-              {PRIORITIES.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+              TB
+            </div>
+            <div>
+              <h1 className="font-bold tracking-tight text-neutral-900">TeamBoard</h1>
+              <p className="text-sm text-neutral-500">Lightweight Kanban board for your sprint</p>
+            </div>
           </div>
-          <button type="submit" className="btn-primary" disabled={submitting}>
-            {submitting ? 'Adding...' : 'Add Task'}
-          </button>
-        </div>
-        {formError && (
-          <p className="error-text" role="alert">
-            {formError}
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2" aria-label="Board summary">
+            <span className="rounded-full border border-neutral-200 bg-surface px-3 py-1 text-xs font-semibold text-neutral-700">
+              Total: <strong className="text-primary">{tasks.length}</strong>
+            </span>
+            <span className="rounded-full border border-neutral-200 bg-surface px-3 py-1 text-xs font-semibold text-neutral-700">
+              Done: <strong className="text-primary">{completionPct}%</strong>
+            </span>
+          </div>
+        </header>
+
+        <form
+          onSubmit={handleCreate}
+          noValidate
+          className="mb-4 rounded-xl border border-neutral-200 bg-surface p-4 shadow-xs"
+          aria-label="Create a new task"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_140px_auto] lg:items-end">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="task-title" className="text-xs font-semibold text-neutral-700">
+                Task title{' '}
+                <span className="font-normal text-neutral-500">
+                  ({title.trim().length}/{MAX_TITLE_LENGTH})
+                </span>
+              </label>
+              <input
+                id="task-title"
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="What needs to be done?"
+                maxLength={MAX_TITLE_LENGTH + 10}
+                className="w-full rounded-lg border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="task-assignee" className="text-xs font-semibold text-neutral-700">
+                Assignee (optional)
+              </label>
+              <input
+                id="task-assignee"
+                type="text"
+                value={assignee}
+                onChange={(e) => setAssignee(e.target.value)}
+                placeholder="e.g. Lan"
+                maxLength={MAX_ASSIGNEE_LENGTH}
+                className="w-full rounded-lg border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="task-priority" className="text-xs font-semibold text-neutral-700">
+                Priority
+              </label>
+              <select
+                id="task-priority"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as TaskPriority)}
+                className="w-full rounded-lg border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900"
+              >
+                {PRIORITIES.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full cursor-pointer rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-surface transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 lg:w-auto"
+            >
+              {submitting ? 'Adding...' : 'Add Task'}
+            </button>
+          </div>
+
+          {formError && (
+            <p className="mt-2 text-sm font-medium text-danger" role="alert">
+              {formError}
+            </p>
+          )}
+        </form>
+
+        <section
+          aria-label="Filter tasks"
+          className="mb-6 rounded-xl border border-neutral-200 bg-surface p-4 shadow-xs"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_auto] lg:items-end">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="filter-search" className="text-xs font-semibold text-neutral-700">
+                Search
+              </label>
+              <input
+                id="filter-search"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search tasks by title..."
+                className="w-full rounded-lg border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900 placeholder:text-neutral-500"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="filter-assignee" className="text-xs font-semibold text-neutral-700">
+                Assignee
+              </label>
+              <select
+                id="filter-assignee"
+                value={assigneeFilter}
+                onChange={(e) => setAssigneeFilter(e.target.value)}
+                className="w-full rounded-lg border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900"
+              >
+                <option value="">All assignees</option>
+                <option value={UNASSIGNED_FILTER}>Unassigned</option>
+                {knownAssignees.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="filter-priority" className="text-xs font-semibold text-neutral-700">
+                Priority
+              </label>
+              <select
+                id="filter-priority"
+                value={priorityFilter}
+                onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | '')}
+                className="w-full rounded-lg border border-neutral-300 bg-surface px-3 py-2 text-sm text-neutral-900"
+              >
+                <option value="">All priorities</option>
+                {PRIORITIES.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setDebouncedQuery('');
+                  setAssigneeFilter('');
+                  setPriorityFilter('');
+                }}
+                className="w-full cursor-pointer rounded-lg border border-neutral-300 bg-surface px-3 py-2 text-sm font-semibold text-neutral-700 hover:bg-neutral-100 lg:w-auto"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </section>
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger-border bg-danger-soft px-4 py-3 text-sm text-danger"
+          >
+            <span className="font-medium">{error}</span>
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="cursor-pointer rounded-md border border-danger-border bg-surface px-3 py-1 text-xs font-semibold text-danger hover:bg-danger-soft"
+            >
+              Retry
+            </button>
+          </div>
         )}
-      </form>
 
-      {error && (
-        <div className="error-banner" role="alert">
-          {error}
-        </div>
-      )}
+        <main id="kanban-board">
+          {loading ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-xl border border-neutral-200 bg-surface p-8 text-center text-sm text-neutral-500"
+            >
+              Loading tasks...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:items-start">
+              {COLUMNS.map((col, colIndex) => {
+                const colTasks = tasks.filter((t) => t.status === col.key);
+                return (
+                  <section
+                    key={col.key}
+                    aria-labelledby={`col-heading-${col.key}`}
+                    className="column rounded-xl border border-neutral-200 bg-neutral-100 p-3.5"
+                  >
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <h2
+                        id={`col-heading-${col.key}`}
+                        className="flex items-center gap-2 font-bold text-neutral-900"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-2.5 w-2.5 shrink-0 rounded-full ${COLUMN_DOT_CLASS[col.key]}`}
+                        />
+                        <span>
+                          {col.label}{' '}
+                          <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-xs font-semibold text-neutral-700">
+                            ({colTasks.length})
+                          </span>
+                        </span>
+                      </h2>
 
-      <section className="filter-bar" aria-label="Filter tasks">
-        <div className="field field-search">
-          <label htmlFor="filter-search">Search</label>
-          <input
-            id="filter-search"
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search tasks by title..."
-          />
-        </div>
-        <div className="field field-filter-assignee">
-          <label htmlFor="filter-assignee">Assignee</label>
-          <select
-            id="filter-assignee"
-            value={assigneeFilter}
-            onChange={(e) => setAssigneeFilter(e.target.value)}
-          >
-            <option value="">All assignees</option>
-            <option value={UNASSIGNED_FILTER}>Unassigned</option>
-            {knownAssignees.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field field-filter-priority">
-          <label htmlFor="filter-priority">Priority</label>
-          <select
-            id="filter-priority"
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value as TaskPriority | '')}
-          >
-            <option value="">All priorities</option>
-            {PRIORITIES.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {(searchQuery !== '' || assigneeFilter !== '' || priorityFilter !== '') && (
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => {
-              setSearchQuery('');
-              setDebouncedQuery('');
-              setAssigneeFilter('');
-              setPriorityFilter('');
-            }}
-          >
-            Clear filters
-          </button>
-        )}
-      </section>
+                      {col.key === 'done' && (
+                        <button
+                          type="button"
+                          onClick={handleClearDone}
+                          disabled={colTasks.length === 0}
+                          className="cursor-pointer rounded-md border border-neutral-300 bg-surface px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          Clear Done
+                        </button>
+                      )}
+                    </div>
 
-      {loading ? (
-        <p className="loading">Loading tasks...</p>
-      ) : (
-        <main className="board">
-          {COLUMNS.map((col, colIndex) => {
-            const colTasks = tasks.filter((t) => t.status === col.key);
-            return (
-              <section key={col.key} className="column">
-                <h2 className="column-header">
-                  <span>
-                    {col.label} <span className="badge">({colTasks.length})</span>
-                  </span>
-                  {col.key === 'done' && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-sm"
-                      onClick={handleClearDone}
-                      disabled={colTasks.length === 0}
-                    >
-                      Clear Done
-                    </button>
-                  )}
-                </h2>
-                <div className="column-list">
-                  {colTasks.length === 0 ? (
-                    <p className="empty">No tasks</p>
-                  ) : (
-                    colTasks.map((task) => (
-                      <article key={task.id} className="card">
-                        {editingId === task.id ? (
-                          <div className="edit-box">
-                            <input
-                              type="text"
-                              value={editTitle}
-                              onChange={(e) => setEditTitle(e.target.value)}
-                              aria-label="Edit task title"
-                              maxLength={MAX_TITLE_LENGTH + 10}
-                            />
-                            <input
-                              type="text"
-                              value={editAssignee}
-                              onChange={(e) => setEditAssignee(e.target.value)}
-                              placeholder="Assignee (optional)"
-                              aria-label="Edit assignee"
-                              maxLength={MAX_ASSIGNEE_LENGTH}
-                            />
-                            <select
-                              value={editPriority}
-                              onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
-                              aria-label="Edit priority"
-                            >
-                              {PRIORITIES.map((p) => (
-                                <option key={p.key} value={p.key}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                            {editError && (
-                              <p className="error-text" role="alert">
-                                {editError}
-                              </p>
-                            )}
-                            <div className="card-actions">
-                              <button
-                                type="button"
-                                className="btn-primary btn-sm"
-                                onClick={() => handleSaveEdit(task.id)}
-                              >
-                                Save
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-secondary btn-sm"
-                                onClick={cancelEdit}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="card-header-row">
-                              <div className="card-title">{task.title}</div>
-                              <span className={`priority-badge priority-${task.priority}`}>
-                                {PRIORITY_LABELS[task.priority] ?? task.priority}
-                              </span>
-                            </div>
-                            <div className="card-meta">
-                              Owner: <span>{task.assignee ?? 'Unassigned'}</span>
-                            </div>
-                            <div className="card-actions">
-                              <button
-                                type="button"
-                                className="btn-secondary btn-sm"
-                                disabled={colIndex === 0}
-                                onClick={() => handleMove(task, -1)}
-                                title="Move left"
-                              >
-                                ←
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-secondary btn-sm"
-                                disabled={colIndex === COLUMNS.length - 1}
-                                onClick={() => handleMove(task, 1)}
-                                title="Move right"
-                              >
-                                →
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-secondary btn-sm"
-                                onClick={() => startEdit(task)}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-danger btn-sm"
-                                onClick={() => handleDelete(task)}
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </>
-                        )}
-                      </article>
-                    ))
-                  )}
-                </div>
-              </section>
-            );
-          })}
+                    <div className="flex flex-col gap-2.5">
+                      {colTasks.length === 0 ? (
+                        <p className="rounded-lg border border-dashed border-neutral-300 bg-surface px-3 py-6 text-center text-xs text-neutral-500">
+                          No tasks
+                        </p>
+                      ) : (
+                        colTasks.map((task) => (
+                          <TaskCard
+                            key={task.id}
+                            task={task}
+                            canMoveLeft={colIndex > 0}
+                            canMoveRight={colIndex < COLUMNS.length - 1}
+                            isEditing={editingId === task.id}
+                            editTitle={editTitle}
+                            editAssignee={editAssignee}
+                            editPriority={editPriority}
+                            editError={editError}
+                            maxTitleLength={MAX_TITLE_LENGTH}
+                            maxAssigneeLength={MAX_ASSIGNEE_LENGTH}
+                            onEditTitleChange={setEditTitle}
+                            onEditAssigneeChange={setEditAssignee}
+                            onEditPriorityChange={setEditPriority}
+                            onStartEdit={() => startEdit(task)}
+                            onSaveEdit={() => handleSaveEdit(task.id)}
+                            onCancelEdit={cancelEdit}
+                            onMoveLeft={() => handleMove(task, -1)}
+                            onMoveRight={() => handleMove(task, 1)}
+                            onDelete={() => handleDelete(task)}
+                          />
+                        ))
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          )}
         </main>
-      )}
+      </div>
     </div>
   );
 }
