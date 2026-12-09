@@ -173,4 +173,41 @@ describe('Security fixes (Lab 07)', () => {
       expect(allTasks.body).toHaveLength(2);
     });
   });
+
+  describe('F3 – HTTP security headers, 16kb JSON body limit & safe error handling', () => {
+    it('removes X-Powered-By and sets defensive HTTP security headers on API responses', async () => {
+      const res = await request(app).get('/api/health');
+
+      expect(res.status).toBe(200);
+      expect(res.headers['x-powered-by']).toBeUndefined();
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['x-frame-options']).toBe('DENY');
+      expect(res.headers['referrer-policy']).toBe('no-referrer');
+      expect(res.headers['content-security-policy']).toBe(
+        "default-src 'none'; frame-ancestors 'none'",
+      );
+    });
+
+    it('returns 400 (not 500) on malformed JSON without leaking stack traces', async () => {
+      const res = await request(app)
+        .post('/api/tasks')
+        .set('Content-Type', 'application/json')
+        .send('{"title": "unterminated');
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: 'Invalid JSON payload' });
+      expect(JSON.stringify(res.body)).not.toMatch(/SyntaxError|at |prisma/i);
+    });
+
+    it('returns 413 when JSON payload exceeds 16kb limit', async () => {
+      const oversized = JSON.stringify({ title: 'x'.repeat(20_000) });
+      const res = await request(app)
+        .post('/api/tasks')
+        .set('Content-Type', 'application/json')
+        .send(oversized);
+
+      expect(res.status).toBe(413);
+      expect(res.body).toEqual({ error: 'Payload too large' });
+    });
+  });
 });
