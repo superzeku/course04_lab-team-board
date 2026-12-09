@@ -2,8 +2,8 @@ import { Router, type Request, type Response } from 'express';
 import { prisma } from '../lib/prisma.js';
 import {
   createTaskSchema,
+  listTasksQuerySchema,
   ownerIdHeaderSchema,
-  prioritySchema,
   updateTaskSchema,
 } from '../schemas/taskSchema.js';
 
@@ -41,19 +41,17 @@ function parseId(raw: string | string[] | undefined): number | null {
 }
 
 const UNASSIGNED_FILTER = '__unassigned__';
-
-function parseQueryString(raw: unknown): string | undefined {
-  if (typeof raw !== 'string') {
-    return undefined;
-  }
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
+const MAX_TASK_LIST_LIMIT = 200;
 
 tasksRouter.get('/', async (req: Request, res: Response) => {
-  const q = parseQueryString(req.query.q);
-  const assignee = parseQueryString(req.query.assignee);
-  const priority = parseQueryString(req.query.priority);
+  const parsedQuery = listTasksQuerySchema.safeParse(req.query);
+  if (!parsedQuery.success) {
+    const message = parsedQuery.error.issues[0]?.message ?? 'Invalid query parameters';
+    res.status(400).json({ error: message });
+    return;
+  }
+
+  const { q, assignee, priority } = parsedQuery.data;
 
   const whereClause: { assignee?: string | null; priority?: string } = {};
   if (assignee === UNASSIGNED_FILTER) {
@@ -62,18 +60,13 @@ tasksRouter.get('/', async (req: Request, res: Response) => {
     whereClause.assignee = assignee;
   }
   if (priority !== undefined) {
-    const parsedPriority = prioritySchema.safeParse(priority);
-    if (!parsedPriority.success) {
-      const message = parsedPriority.error.issues[0]?.message ?? 'Invalid priority filter';
-      res.status(400).json({ error: message });
-      return;
-    }
-    whereClause.priority = parsedPriority.data;
+    whereClause.priority = priority;
   }
 
   const tasks = await prisma.task.findMany({
     where: Object.keys(whereClause).length > 0 ? whereClause : undefined,
     orderBy: { createdAt: 'desc' },
+    take: MAX_TASK_LIST_LIMIT,
   });
 
   if (!q) {

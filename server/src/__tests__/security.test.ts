@@ -93,4 +93,84 @@ describe('Security fixes (Lab 07)', () => {
       expect(checkUserB.status).toBe(404);
     });
   });
+
+  describe('F2 – Strict Zod schema validation, query hardening & SQLi verification', () => {
+    it('rejects unexpected mass-assignment fields (e.g. ownerId, id) on POST and PUT with 400', async () => {
+      const spoofCreate = await request(app)
+        .post('/api/tasks')
+        .set('X-User-Id', 'user-a')
+        .send({ title: 'Spoof owner', ownerId: 'victim-user' });
+
+      expect(spoofCreate.status).toBe(400);
+      expect(typeof spoofCreate.body.error).toBe('string');
+
+      const created = await request(app)
+        .post('/api/tasks')
+        .set('X-User-Id', 'user-a')
+        .send({ title: 'Legit task' });
+      expect(created.status).toBe(201);
+
+      const spoofUpdate = await request(app)
+        .put(`/api/tasks/${created.body.id}`)
+        .set('X-User-Id', 'user-a')
+        .send({ title: 'Updated', ownerId: 'victim-user' });
+
+      expect(spoofUpdate.status).toBe(400);
+
+      const verify = await request(app).get(`/api/tasks/${created.body.id}`);
+      expect(verify.body.ownerId).toBe('user-a');
+    });
+
+    it('rejects oversized or array-polluted query parameters on GET /api/tasks with 400', async () => {
+      const longQ = await request(app).get(`/api/tasks?q=${'a'.repeat(81)}`);
+      expect(longQ.status).toBe(400);
+      expect(longQ.body).toEqual({ error: 'Search query must be at most 80 characters' });
+
+      const longAssignee = await request(app).get(`/api/tasks?assignee=${'b'.repeat(41)}`);
+      expect(longAssignee.status).toBe(400);
+      expect(longAssignee.body).toEqual({
+        error: 'Assignee filter must be at most 40 characters',
+      });
+
+      const pollutedQ = await request(app).get('/api/tasks?q=one&q=two');
+      expect(pollutedQ.status).toBe(400);
+    });
+
+    it('does not reflect raw invalid status input and rejects control/BiDi override characters', async () => {
+      const payload = '<img src=x onerror=alert(1)>';
+      const badStatus = await request(app)
+        .post('/api/tasks')
+        .send({ title: 'Normal title', status: payload });
+
+      expect(badStatus.status).toBe(400);
+      expect(badStatus.body).toEqual({ error: 'Status must be todo, doing, or done' });
+      expect(JSON.stringify(badStatus.body)).not.toContain(payload);
+
+      const bidiTitle = await request(app)
+        .post('/api/tasks')
+        .send({ title: 'Invoice \u202Etxt.exe' });
+      expect(bidiTitle.status).toBe(400);
+    });
+
+    it('safely treats SQL injection payloads in q and assignee filters as literal strings', async () => {
+      await request(app).post('/api/tasks').send({ title: 'Deploy API', assignee: 'Lan' });
+      await request(app).post('/api/tasks').send({ title: 'Review PR', assignee: 'Minh' });
+
+      const sqliSearch = await request(app)
+        .get('/api/tasks')
+        .query({ q: "' OR 1=1 --" });
+      expect(sqliSearch.status).toBe(200);
+      expect(sqliSearch.body).toEqual([]);
+
+      const sqliAssignee = await request(app)
+        .get('/api/tasks')
+        .query({ assignee: "' OR '1'='1" });
+      expect(sqliAssignee.status).toBe(200);
+      expect(sqliAssignee.body).toEqual([]);
+
+      const allTasks = await request(app).get('/api/tasks');
+      expect(allTasks.status).toBe(200);
+      expect(allTasks.body).toHaveLength(2);
+    });
+  });
 });
