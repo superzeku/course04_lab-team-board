@@ -26,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit dependencies (high/critical)
+        run: npm audit --audit-level=high
+
       - name: Generate Prisma client
         run: npx prisma generate
         working-directory: server
@@ -61,3 +64,12 @@ jobs:
         env:
           DATABASE_URL: file:./dev.db
           PORT: 3000
+
+  security:
+    runs-on: ubuntu-latest
+    container: semgrep/semgrep
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run Semgrep SAST scan
+        run: semgrep scan --config auto --error
